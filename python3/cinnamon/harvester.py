@@ -34,6 +34,9 @@ def warn(msg):
 class AbortedError(Exception):
     """Raised by a progress_callback to interrupt an in-flight harvester download."""
 
+class SourceIsInstalledError(Exception):
+    """Raised when asked to install a spice from its own installed copy."""
+
 LANGUAGE_CODE = "C"
 try:
     LANGUAGE_CODE = locale.getlocale()[0].split("_")[0]
@@ -686,6 +689,8 @@ class Harvester:
             self._load_metadata()
 
     def _install_from_folder(self, folder, base_folder, uuid, from_spices=False):
+        self._check_source_is_not_installed_copy(folder, uuid)
+
         contents = os.listdir(folder)
 
         if not self.themes:
@@ -730,6 +735,22 @@ class Harvester:
 
         with open(meta_path, "w+", encoding='utf-8') as f:
             json.dump(md, f, indent=4)
+
+    def _check_source_is_not_installed_copy(self, folder, uuid):
+        # Installing starts by deleting every installed copy of the spice, so
+        # a source folder that is one of those copies, or is inside one, would
+        # be lost before it could be copied.
+        source = os.path.realpath(folder)
+        for directory in self.install_folders:
+            dest = os.path.join(directory, uuid)
+            if os.path.islink(dest):
+                # rmtree() doesn't follow links, so the source is safe.
+                continue
+            real_dest = os.path.realpath(dest)
+            if os.path.commonpath([source, real_dest]) == real_dest:
+                raise SourceIsInstalledError(
+                    f"{folder} is part of the installed copy of {uuid} ({dest}), "
+                    "which installing would delete. Install from a folder outside it instead.")
 
     def _remove_spice_from_all_directories(self, uuid):
         # Iterates user-writable install_folders only — system spices are
