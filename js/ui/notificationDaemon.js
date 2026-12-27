@@ -286,6 +286,15 @@ NotificationDaemon.prototype = {
         return false;
     },
 
+    _removeFromExpireQueue: function(ndata) {
+        let index = this._expireNotifications.indexOf(ndata);
+
+        if (index != -1) {
+            this._expireNotifications.splice(index, 1);
+            this._restartExpire();
+        }
+    },
+
     // Sends a notification to the notification daemon. Returns the id allocated to the notification.
     NotifyAsync: function(params, invocation) {
         let [appName, replacesId, appIcon, summary, body, actions, hints, timeout] = params;
@@ -351,6 +360,7 @@ NotificationDaemon.prototype = {
         if (replacesId != 0 && this._notifications[replacesId]) {
             ndata.id = id = replacesId;
             ndata.notification = this._notifications[replacesId].notification;
+            this._removeFromExpireQueue(this._notifications[replacesId]);
         } else {
             replacesId = 0;
             ndata.id = id = nextNotificationId++;
@@ -466,6 +476,8 @@ NotificationDaemon.prototype = {
             ndata.notification = notification;
             notification.connect('destroy', Lang.bind(this,
                 function(n, reason) {
+                    // The notification may have been replaced since it was created.
+                    let currentData = this._notifications[ndata.id] || ndata;
                     delete this._notifications[ndata.id];
                     let notificationClosedReason;
                     switch (reason) {
@@ -479,17 +491,7 @@ NotificationDaemon.prototype = {
                             notificationClosedReason = NotificationClosedReason.APP_CLOSED;
                             break;
                     }
-                    // Remove from expiring?
-                    if (ndata.expires) {
-                        let notifications = this._expireNotifications;
-                        for (var i = 0, j = notifications.length; i < j; ++i) {
-                            if (notifications[i] == ndata) {
-                                notifications.splice(i, 1);
-                                break;
-                             }
-                        }
-                        this._restartExpire();
-                    }
+                    this._removeFromExpireQueue(currentData);
                     this._emitNotificationClosed(ndata.id, notificationClosedReason);
                 }));
             notification.connect('action-invoked', Lang.bind(this,
